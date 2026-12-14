@@ -1,0 +1,1747 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#0f172a">
+    <title>GeoRigs Cuenca Neuquina - Vaca Muerta | Por Matías Scapin</title>
+
+    <!-- Dynamic PWA Manifest (populated via Blob URL) -->
+    <link rel="manifest" id="pwa-manifest">
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Leaflet CSS & JS v1.9.4 -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        html, body {
+            height: 100dvh;
+            width: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #080d1a;
+            color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Explicit map dimensions to prevent 0px collapse on mobile browsers */
+        #map {
+            height: calc(100dvh - 116px);
+            width: 100%;
+            min-height: 360px;
+            z-index: 1;
+            background: #0b1120;
+        }
+
+        /* Custom Rig Marker Pin */
+        .rig-pin-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transform: translate(-50%, -100%);
+        }
+        .rig-pin-badge {
+            padding: 4px 8px;
+            border-radius: 7px;
+            font-weight: 800;
+            font-size: 11px;
+            white-space: nowrap;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.85);
+            border: 1.5px solid #ffffff;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            letter-spacing: -0.02em;
+        }
+        .rig-pin-tip {
+            width: 0;
+            height: 0;
+            border-left: 5px solid transparent;
+            border-right: 5px solid transparent;
+            border-top: 7px solid #ffffff;
+            margin-top: -1px;
+        }
+
+        /* Dark Leaflet Popups */
+        .leaflet-popup-content-wrapper {
+            background: #1e293b !important;
+            color: #f8fafc !important;
+            border: 1px solid #334155;
+            border-radius: 12px !important;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.75) !important;
+        }
+        .leaflet-popup-tip {
+            background: #1e293b !important;
+        }
+        .leaflet-popup-content {
+            margin: 10px 12px !important;
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Area Label Tooltip */
+        .area-label-tooltip {
+            background: rgba(15, 23, 42, 0.88) !important;
+            border: 1px solid rgba(255, 255, 255, 0.25) !important;
+            color: #f8fafc !important;
+            font-weight: 800 !important;
+            font-size: 9px !important;
+            padding: 1px 5px !important;
+            border-radius: 4px !important;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.6) !important;
+            text-transform: uppercase;
+            pointer-events: none;
+            white-space: nowrap;
+        }
+
+        /* City Label Tooltip */
+        .city-label-tooltip {
+            background: rgba(2, 6, 23, 0.78) !important;
+            border: 1px solid rgba(251, 191, 36, 0.45) !important;
+            color: #fde68a !important;
+            font-weight: 700 !important;
+            font-size: 9px !important;
+            padding: 1px 5px !important;
+            border-radius: 4px !important;
+            pointer-events: none;
+            white-space: nowrap;
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="flex flex-col h-[100dvh] w-full select-none">
+
+    <!-- Hidden KML File Input (Triggered only from Admin Tab) -->
+    <input type="file" id="kmlUploadInput" accept=".kml" class="hidden" onchange="handleKMLUpload(event)">
+
+    <!-- ==================== ULTRA-CLEAN TOP HEADER (56px) ==================== -->
+    <header class="h-[56px] bg-slate-900 border-b border-slate-800 px-3 flex items-center justify-between shrink-0 z-30">
+        <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center text-base shrink-0 shadow">
+                🛢️
+            </div>
+            <div class="truncate">
+                <div class="flex items-center gap-1.5">
+                    <h1 class="font-extrabold text-sm text-white truncate">GeoRigs Vaca Muerta</h1>
+                    <span id="adminHeaderBadge" class="hidden bg-amber-500 text-slate-950 text-[9px] font-black px-1.5 py-0.5 rounded uppercase shrink-0">
+                        ADMIN
+                    </span>
+                </div>
+                <p class="text-[10px] text-slate-400 truncate">Por <strong class="text-slate-200">Matías Scapin</strong> • Cuenca Neuquina</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+            <span id="liveStatusPill" class="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold px-2 py-1 rounded-lg uppercase">
+                🔄 Conectando
+            </span>
+            <button id="btnManualSync" onclick="syncFromGoogleSheets(false)" class="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 text-emerald-400 text-sm font-bold flex items-center justify-center active:scale-95 transition" title="Sincronizar con Google Sheets">
+                🔄
+            </button>
+        </div>
+    </header>
+
+    <!-- DIAGNOSTIC BANNER (Shown only if Leaflet fails to load) -->
+    <div id="diagnosticBanner" class="hidden bg-rose-950 border-b border-rose-500 text-rose-200 px-3 py-2 text-xs font-bold flex items-center justify-between z-40">
+        <span id="diagnosticText">⚠️ Cargando motor de mapa...</span>
+        <button onclick="retryMapInit()" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-extrabold">Reintentar</button>
+    </div>
+
+    <!-- ==================== MAIN CONTENT AREA ==================== -->
+    <main id="mainContainer" class="flex-1 relative w-full overflow-hidden">
+
+        <!-- ==================== TAB 1: MAPA ==================== -->
+        <section id="tab-map" class="w-full h-full relative">
+
+            <!-- Floating Search & Filter Bar -->
+            <div class="absolute top-2.5 left-2.5 right-2.5 z-20 flex flex-col gap-2 pointer-events-none">
+                <!-- Row 1: Search + Bloques + Satélite -->
+                <div class="flex items-center gap-1.5 pointer-events-auto">
+                    <div class="relative flex-1">
+                        <input id="searchMapInput" type="text" oninput="applyMapFilters()" placeholder="Buscar Rig (ej. DLS 169) o Bloque..."
+                            class="w-full pl-3.5 pr-8 py-2.5 bg-slate-900/95 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-500 shadow-lg">
+                        <button id="clearMapSearch" onclick="clearMapSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold px-1">✕</button>
+                    </div>
+
+                    <button id="btnToggleAreas" onclick="toggleAreasVisibility()" class="px-3 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs border border-amber-400 shadow-lg shrink-0 active:scale-95">
+                        🗺️ Bloques
+                    </button>
+
+                    <button id="btnBaseTile" onclick="cycleBaseTile()" class="px-3 py-2.5 rounded-xl bg-slate-900/95 text-amber-400 font-bold text-xs border border-slate-700 shadow-lg shrink-0 active:scale-95">
+                        🛰️ <span id="baseTileName">Satélite</span>
+                    </button>
+                </div>
+
+                <!-- Row 2: Operator Filter Pills -->
+                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pointer-events-auto pb-0.5">
+                    <button onclick="filterByOperator('TODAS')" data-op="TODAS" class="op-pill px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-amber-500 text-slate-950 shadow shrink-0">
+                        Todas (<span id="rigTotalBadge">14</span>)
+                    </button>
+                    <button onclick="filterByOperator('YPF')" data-op="YPF" class="op-pill px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/95 text-blue-400 border border-blue-500/40 shadow shrink-0">
+                        🔵 YPF
+                    </button>
+                    <button onclick="filterByOperator('Pampa')" data-op="Pampa" class="op-pill px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/95 text-purple-400 border border-purple-500/40 shadow shrink-0">
+                        🟣 Pampa
+                    </button>
+                    <button onclick="filterByOperator('Vista')" data-op="Vista" class="op-pill px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/95 text-amber-400 border border-amber-500/40 shadow shrink-0">
+                        🟠 Vista
+                    </button>
+                    <button onclick="filterByOperator('PAE')" data-op="PAE" class="op-pill px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/95 text-emerald-400 border border-emerald-500/40 shadow shrink-0">
+                        🟢 PAE
+                    </button>
+                    <button onclick="filterByOperator('Tecpetrol')" data-op="Tecpetrol" class="op-pill px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/95 text-rose-400 border border-rose-500/40 shadow shrink-0">
+                        🔴 Tecpetrol
+                    </button>
+                    <button onclick="filterByOperator('Pluspetrol')" data-op="Pluspetrol" class="op-pill px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/95 text-cyan-400 border border-cyan-500/40 shadow shrink-0">
+                        💠 Pluspetrol
+                    </button>
+                    <button onclick="filterByOperator('Shell')" data-op="Shell" class="op-pill px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/95 text-yellow-400 border border-yellow-500/40 shadow shrink-0">
+                        🟡 Shell
+                    </button>
+                    <button onclick="filterByOperator('Phoenix')" data-op="Phoenix" class="op-pill px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/95 text-lime-400 border border-lime-500/40 shadow shrink-0">
+                        🟢 Phoenix
+                    </button>
+                </div>
+            </div>
+
+            <!-- Leaflet Map Canvas -->
+            <div id="map"></div>
+
+            <!-- Floating Right Action Buttons -->
+            <div class="absolute right-3 bottom-7 z-20 flex flex-col gap-2.5">
+                <button onclick="centerOnUserGPS()" class="w-11 h-11 rounded-2xl bg-slate-900/95 border border-slate-700 text-sky-400 shadow-xl flex items-center justify-center text-lg active:scale-95" title="Mi ubicación GPS">
+                    🎯
+                </button>
+                <button onclick="fitAllRigsBounds()" class="w-11 h-11 rounded-2xl bg-slate-900/95 border border-slate-700 text-amber-400 shadow-xl flex items-center justify-center text-lg active:scale-95" title="Ver toda la cuenca">
+                    ⛶
+                </button>
+                <button onclick="toggleColorLegend()" class="w-11 h-11 rounded-2xl bg-slate-900/95 border border-slate-700 text-white shadow-xl flex items-center justify-center text-lg active:scale-95" title="Colores de Operadoras">
+                    🎨
+                </button>
+            </div>
+
+            <!-- Bottom-Left Status Pill -->
+            <div class="absolute left-3 bottom-3.5 z-20 pointer-events-none bg-slate-900/90 border border-slate-800 px-3 py-1.5 rounded-xl text-[11px] text-slate-300 shadow">
+                🛢️ <strong id="visibleRigsBadge" class="text-white">14</strong> Rigs en mapa • <span id="syncSourceText" class="text-amber-300">Cargando...</span>
+            </div>
+
+            <!-- Collapsible Legend Panel -->
+            <div id="colorLegendPanel" class="hidden absolute left-3 bottom-14 z-30 bg-slate-900/95 border border-slate-700 rounded-2xl p-3.5 shadow-2xl w-64 text-xs">
+                <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 font-extrabold text-white">
+                    <span>Colores de Áreas</span>
+                    <button onclick="toggleColorLegend()" class="text-slate-400 px-1.5 py-0.5 rounded bg-slate-800">✕</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2 text-[11px]">
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#1d4ed8"></span>YPF</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#9333ea"></span>Pampa Energía</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#f59e0b"></span>Vista Energy</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#16a34a"></span>PAE</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#dc2626"></span>Tecpetrol</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#0891b2"></span>Pluspetrol</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#eab308"></span>Shell</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#0284c7"></span>TotalEnergies</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#059669"></span>Phoenix</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#1e3a8a"></span>Chevron</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#0d9488"></span>Capex/GeoPark</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:#64748b"></span>Otras</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 2: EQUIPOS ==================== -->
+        <section id="tab-list" class="hidden w-full h-full overflow-y-auto p-3 bg-slate-950 pb-20">
+            <div class="max-w-3xl mx-auto space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-base font-extrabold text-white">📋 Equipos en Cuenca</h2>
+                        <p class="text-[11px] text-slate-400">Tocá "Ir al Pozo" para abrir Google Maps.</p>
+                    </div>
+                    <button onclick="openNewRigForm()" class="px-3.5 py-2 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs shadow active:scale-95 shrink-0">
+                        ➕ Nuevo Rig
+                    </button>
+                </div>
+
+                <div class="flex gap-2">
+                    <select id="listOpFilter" onchange="renderEquipmentList()" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white font-bold">
+                        <option value="TODAS">Todas las Operadoras</option>
+                        <option value="YPF">YPF</option>
+                        <option value="PAE">PAE</option>
+                        <option value="Pluspetrol">Pluspetrol</option>
+                        <option value="Tecpetrol">Tecpetrol</option>
+                        <option value="Phoenix">Phoenix</option>
+                        <option value="Pampa">Pampa Energía</option>
+                        <option value="Vista">Vista Energy</option>
+                        <option value="Shell">Shell</option>
+                        <option value="TotalEnergies">TotalEnergies</option>
+                        <option value="Chevron">Chevron</option>
+                    </select>
+                    <input id="listSearchBox" type="text" oninput="renderEquipmentList()" placeholder="Buscar Rig o Área..." class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+                </div>
+
+                <div id="equipmentCardsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <!-- Populated dynamically by JS -->
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 3: + / REPORTAR ==================== -->
+        <section id="tab-report" class="hidden w-full h-full overflow-y-auto p-3 bg-slate-950 pb-20">
+            <div class="max-w-lg mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5 shadow-xl">
+                <div class="border-b border-slate-800 pb-2.5">
+                    <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-400">Actualización o Alta de Equipo</span>
+                    <h2 class="text-base font-extrabold text-white mt-1">📍 Cargar Ubicación de Rig</h2>
+                </div>
+
+                <!-- 2-Button Segmented Toggle: Existing Rig vs New Rig -->
+                <div class="grid grid-cols-2 gap-2 p-1 bg-slate-950 rounded-xl border border-slate-800">
+                    <button type="button" id="btnModeExistingRig" onclick="setReportRigMode(false)" class="py-2 rounded-lg bg-amber-500 text-slate-950 font-extrabold text-xs transition shadow">
+                        🛠️ Equipo Existente
+                    </button>
+                    <button type="button" id="btnModeNewRig" onclick="setReportRigMode(true)" class="py-2 rounded-lg text-slate-300 font-bold text-xs transition">
+                        ➕ Agregar Rig Nuevo
+                    </button>
+                </div>
+
+                <div id="reportBannerMode" class="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-[11px] text-sky-200">
+                    🛡️ Tu reporte queda pendiente de revisión antes de salir en el mapa público.
+                </div>
+
+                <form onsubmit="handleReportSubmit(event)" class="space-y-3">
+                    <!-- Existing Rig Select -->
+                    <div id="existingRigBlock">
+                        <label class="block text-[11px] font-bold text-slate-300 uppercase mb-1">1. Seleccioná el Equipo *</label>
+                        <select id="repRigSelect" onchange="onReportRigChange(this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white font-bold">
+                            <!-- Populated dynamically by JS -->
+                        </select>
+                    </div>
+
+                    <!-- New Rig Name Input -->
+                    <div id="newRigBlock" class="hidden space-y-1.5">
+                        <label class="block text-[11px] font-bold text-amber-400 uppercase">1. Nombre del Nuevo Rig *</label>
+                        <input id="repNewRigName" type="text" placeholder="Ej. SAI 221, DLS 168, H&P 215..." class="w-full bg-slate-950 border-2 border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white font-bold">
+                        <p class="text-[10px] text-slate-400">Se agregará al padrón oficial de la Cuenca Neuquina.</p>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-300 uppercase mb-1">Operadora *</label>
+                            <select id="repOperator" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2.5 text-xs text-white">
+                                <option value="YPF">YPF</option>
+                                <option value="Pampa Energía">Pampa Energía</option>
+                                <option value="Vista Energy">Vista Energy</option>
+                                <option value="PAE">PAE</option>
+                                <option value="Pluspetrol">Pluspetrol</option>
+                                <option value="Tecpetrol">Tecpetrol</option>
+                                <option value="Shell">Shell</option>
+                                <option value="TotalEnergies">TotalEnergies</option>
+                                <option value="Phoenix">Phoenix</option>
+                                <option value="Chevron">Chevron</option>
+                                <option value="Capex">Capex</option>
+                                <option value="GeoPark">GeoPark</option>
+                                <option value="Otra">Otra Operadora</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-300 uppercase mb-1">Bloque / Área *</label>
+                            <input id="repArea" type="text" required placeholder="Ej. Loma Campana" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2.5 text-xs text-white">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-300 uppercase mb-1">2. ¿En qué etapa está? *</label>
+                        <select id="repPhase" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-amber-400 font-bold">
+                            <option value="Guía">🟢 Guía</option>
+                            <option value="Intermedia">🔵 Intermedia</option>
+                            <option value="Intermedia 2">🟣 Intermedia 2</option>
+                            <option value="Aislación">🟠 Aislación</option>
+                            <option value="En operación">⚙️ En operación</option>
+                            <option value="En DTM (Mudanza)">🚚 En DTM (Mudanza)</option>
+                        </select>
+                    </div>
+
+                    <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <label class="text-[11px] font-bold text-slate-300 uppercase">3. Ubicación GPS *</label>
+                            <button type="button" onclick="grabGPSForReport()" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold shadow active:scale-95">
+                                🎯 Capturar mi GPS
+                            </button>
+                        </div>
+                        <input id="repCoords" type="text" required oninput="autoDetectAreaFromCoordsInput(this.value)" placeholder="-38.097993, -68.612821" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-amber-400">
+                        <input type="text" oninput="autoExtractWhatsAppCoords(this.value)" placeholder="📋 O pegá acá el link de ubicación de WhatsApp..." class="w-full bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-2 text-[11px] text-slate-300">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-300 uppercase mb-1">Tu Nombre / Cía</label>
+                            <input id="repUser" type="text" placeholder="Ej. Carlos (DLS)" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-300 uppercase mb-1">Referencia Camino</label>
+                            <input id="repNotes" type="text" placeholder="Ej. Tranquera Ruta 17" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white">
+                        </div>
+                    </div>
+
+                    <button type="submit" id="repSubmitBtn" class="w-full py-3.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs uppercase tracking-wide shadow-lg active:scale-95 transition">
+                        Enviar Ubicación
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 4: ADMIN ==================== -->
+        <section id="tab-admin" class="hidden w-full h-full overflow-y-auto p-3 bg-slate-950 pb-20">
+            <div class="max-w-2xl mx-auto space-y-3.5">
+
+                <!-- Control Panel Card -->
+                <div class="bg-slate-900 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <span class="text-[10px] font-bold uppercase text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">Panel de Control</span>
+                        <h3 class="text-sm font-extrabold text-white mt-1">Desarrollado por Matías Scapin</h3>
+                        <p class="text-[11px] text-slate-400">Modo actual: <strong id="adminModeLabelText" class="text-sky-400">Comunidad (Publicación con revisión)</strong></p>
+                    </div>
+                    <button id="btnToggleAdminRole" onclick="toggleRole()" class="px-4 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs shrink-0 active:scale-95">
+                        👑 Activar Modo Admin
+                    </button>
+                </div>
+
+                <!-- Pending Moderation Queue -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                        <h3 class="text-xs font-extrabold text-white uppercase">📥 Reportes Pendientes (<span id="pendingCounterText">0</span>)</h3>
+                        <button onclick="syncFromGoogleSheets(false)" class="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-emerald-400 text-[11px] font-bold active:scale-95">
+                            🔄 Refrescar
+                        </button>
+                    </div>
+                    <div id="pendingQueueList" class="space-y-2.5">
+                        <!-- Populated dynamically by JS -->
+                    </div>
+                </div>
+
+                <!-- Advanced Map Tools -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                    <h3 class="text-xs font-extrabold text-white uppercase border-b border-slate-800 pb-2">🛠️ Herramientas de Catastro y Capas</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button onclick="document.getElementById('kmlUploadInput').click()" class="py-2.5 px-3 rounded-xl bg-slate-800 border border-slate-700 text-amber-400 font-bold text-xs flex items-center justify-center gap-2 active:scale-95">
+                            📂 Cargar archivo .KML local
+                        </button>
+                        <button id="btnToggleLabelsAdmin" onclick="toggleLabelsVisibility()" class="py-2.5 px-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-2 active:scale-95">
+                            🏷️ Etiquetas Fijas: <span id="labelsStateText">Auto (Zoom)</span>
+                        </button>
+                    </div>
+                    <p class="text-[11px] text-slate-400">Catastro activo: <strong id="areasCountBadge" class="text-slate-200">46</strong> bloques oficiales de la Cuenca Neuquina.</p>
+                </div>
+
+                <!-- Google Sheets API Connection -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-extrabold text-white uppercase">☁️ Base de Datos Google Sheets</h3>
+                        <span id="adminApiStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            Activa en Vivo
+                        </span>
+                    </div>
+                    <div class="flex gap-2">
+                        <input id="sheetsApiUrl" type="url" readonly class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-[11px] font-mono text-emerald-400">
+                        <button onclick="copyApiUrl()" class="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-amber-400 font-extrabold text-xs shrink-0 active:scale-95">
+                            📋 Copiar
+                        </button>
+                    </div>
+                    <p id="lastSyncTimestamp" class="text-[10px] text-slate-400">Última sincronización: Pendiente...</p>
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ==================== BOTTOM NAVIGATION BAR (60px) ==================== -->
+    <nav class="h-[60px] bg-slate-900 border-t border-slate-800 px-2 grid grid-cols-4 gap-1 shrink-0 z-30">
+        <button onclick="switchMainTab('map')" id="navBtn-map" class="flex flex-col items-center justify-center rounded-xl text-amber-400 bg-amber-500/10 font-extrabold text-[11px]">
+            <span class="text-base leading-none">🗺️</span>
+            <span class="mt-1">Mapa</span>
+        </button>
+        <button onclick="switchMainTab('list')" id="navBtn-list" class="flex flex-col items-center justify-center rounded-xl text-slate-400 font-semibold text-[11px]">
+            <span class="text-base leading-none">📋</span>
+            <span class="mt-1" id="navEquiposLabel">Equipos (14)</span>
+        </button>
+        <button onclick="switchMainTab('report')" id="navBtn-report" class="flex flex-col items-center justify-center rounded-xl text-slate-400 font-semibold text-[11px]">
+            <span class="text-base leading-none">📍</span>
+            <span class="mt-1">+ / Reportar</span>
+        </button>
+        <button onclick="switchMainTab('admin')" id="navBtn-admin" class="relative flex flex-col items-center justify-center rounded-xl text-slate-400 font-semibold text-[11px]">
+            <span class="text-base leading-none">🛡️</span>
+            <span class="mt-1">Admin</span>
+            <span id="adminBadgeDot" class="hidden absolute top-1.5 right-6 w-2 h-2 rounded-full bg-amber-500"></span>
+        </button>
+    </nav>
+
+    <!-- TOAST FEEDBACK -->
+    <div id="toastBox" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 border border-amber-500 text-white px-4 py-2 rounded-xl shadow-2xl text-xs font-bold text-center max-w-[90vw]">
+        <span id="toastMsg">Listo</span>
+    </div>
+
+    <script>
+        /*************************************************************************
+         * 1. CONFIGURACIÓN DE API GOOGLE APPS SCRIPT & MANIFEST PWA
+         *************************************************************************/
+        const API_URL = "https://script.google.com/macros/s/AKfycbzwhlmfQ54VAOMP_F20nEhZucHlDtOcIjdcW3CHbfLSGIKjqHyCVd33GWarXdS56RESjA/exec";
+        const CACHE_RIGS_KEY = "georigs_vm_rigs_cache_v1";
+        const CACHE_PEND_KEY = "georigs_vm_pend_cache_v1";
+        const REF_TODAY = new Date();
+
+        // Dynamic PWA Manifest via Blob URL
+        (function setupPWAManifest() {
+            try {
+                const manifest = {
+                    name: "GeoRigs Vaca Muerta - Cuenca Neuquina",
+                    short_name: "GeoRigs VM",
+                    description: "Mapa operativo en vivo de equipos de perforación y áreas oficiales de la Cuenca Neuquina. Desarrollado por Matías Scapin.",
+                    start_url: "./",
+                    display: "standalone",
+                    background_color: "#080d1a",
+                    theme_color: "#0f172a",
+                    orientation: "portrait",
+                    icons: [
+                        { src: "https://placehold.co/192x192/f59e0b/0f172a?text=RIGS", sizes: "192x192", type: "image/png" },
+                        { src: "https://placehold.co/512x512/f59e0b/0f172a?text=GeoRigs", sizes: "512x512", type: "image/png" }
+                    ]
+                };
+                const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+                const manifestEl = document.getElementById('pwa-manifest');
+                if (manifestEl) manifestEl.href = URL.createObjectURL(blob);
+            } catch (e) {
+                console.warn("PWA Manifest setup skipped:", e);
+            }
+        })();
+
+        /*************************************************************************
+         * 2. DATOS DE RESPALDO OFFLINE (14 RIGS REALES DE VACA MUERTA)
+         *************************************************************************/
+        const DEFAULT_RIGS = [
+            { id: 'DLS-169', name: 'DLS 169', operator: 'YPF', area: 'La Amarga Chica', lat: -38.097993, lng: -68.612821, phase: 'Intermedia', updatedAt: '2026-11-15', notes: 'Acceso por Ruta Prov. 17.' },
+            { id: 'NBR-990', name: 'NBR 990', operator: 'YPF', area: 'La Amarga Chica', lat: -38.206874, lng: -68.720914, phase: 'Aislación', updatedAt: '2026-11-15', notes: 'Sector centro-sur La Amarga Chica.' },
+            { id: 'NBR-F36', name: 'NBR-F36', operator: 'YPF', area: 'Loma La Lata - Sierra Barrosa', lat: -38.551692, lng: -68.991543, phase: 'Intermedia 2', updatedAt: '2026-11-16', notes: 'Zona Oeste Sierra Barrosa.' },
+            { id: 'HP-235',  name: 'HP-235',  operator: 'YPF', area: 'Loma La Lata - Sierra Barrosa', lat: -38.741845, lng: -68.729178, phase: 'Aislación', updatedAt: '2026-11-16', notes: 'Próximo a Ruta 51 / Mari Menuco.' },
+            { id: 'HP-230',  name: 'HP-230',  operator: 'PAE', area: 'Lindero Atravesado', lat: -38.536458, lng: -68.297118, phase: 'Intermedia 2', updatedAt: '2026-11-16', notes: 'Operando para Pan American Energy.' },
+            { id: 'NBR-F10', name: 'NBR-F10', operator: 'Phoenix', area: 'Mata Mora Norte', lat: -38.341802, lng: -68.252470, phase: 'Guía', updatedAt: '2026-11-16', notes: 'Corredor San Patricio del Chañar.' },
+            { id: 'NBR-F15', name: 'NBR-F15', operator: 'Pluspetrol', area: 'Bajo del Choique - La Invernada', lat: -37.431168, lng: -69.175502, phase: 'Intermedia', updatedAt: '2026-11-16', notes: 'Hub Norte - Rincón de los Sauces.' },
+            { id: 'NBR-F26', name: 'NBR-F26', operator: 'Pluspetrol', area: 'Bajo del Choique - La Invernada', lat: -37.495936, lng: -69.174251, phase: 'Aislación', updatedAt: '2026-11-16', notes: 'Hub Norte - Pluspetrol.' },
+            { id: 'HP-213',  name: 'HP-213',  operator: 'Tecpetrol', area: 'Los Toldos I Norte', lat: -37.697973, lng: -69.180880, phase: 'Guía', updatedAt: '2026-11-16', notes: 'Bloque Los Toldos.' },
+            { id: 'DLS-163', name: 'DLS 163', operator: 'YPF', area: 'Filo Morado', lat: -37.001930, lng: -69.541507, phase: 'Guía', updatedAt: '2026-11-16', notes: 'Extremo Norte de la Cuenca.' },
+            { id: 'DLS-167', name: 'DLS 167', operator: 'YPF', area: 'Bandurria Sur', lat: -38.320350, lng: -68.863052, phase: 'Intermedia', updatedAt: '2026-11-16', notes: 'Subida directa desde Añelo.' },
+            { id: 'DLS-170', name: 'DLS 170', operator: 'YPF', area: 'Loma Campana', lat: -38.370706, lng: -68.697575, phase: 'Aislación', updatedAt: '2026-11-16', notes: 'Corazón de Loma Campana.' },
+            { id: 'DLS-175', name: 'DLS 175', operator: 'YPF', area: 'Loma La Lata - Sierra Barrosa', lat: -38.607046, lng: -68.669828, phase: 'Intermedia', updatedAt: '2026-11-16', notes: 'Loma La Lata centro.' },
+            { id: 'DLS-176', name: 'DLS 176', operator: 'YPF', area: 'Loma La Lata - Sierra Barrosa', lat: -38.721631, lng: -68.651167, phase: 'Aislación', updatedAt: '2026-11-16', notes: 'Loma La Lata Sur.' }
+        ];
+
+        let rigsDatabase = loadCachedRigs();
+        let pendingReports = loadCachedPendientes();
+
+        function loadCachedRigs() {
+            try {
+                const raw = localStorage.getItem(CACHE_RIGS_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+                }
+            } catch (e) {}
+            return JSON.parse(JSON.stringify(DEFAULT_RIGS));
+        }
+
+        function loadCachedPendientes() {
+            try {
+                const raw = localStorage.getItem(CACHE_PEND_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) return parsed;
+                }
+            } catch (e) {}
+            return [];
+        }
+
+        /*************************************************************************
+         * 3. CONCESIONES OFICIALES DE VACA MUERTA / CUENCA NEUQUINA (46 BLOQUES)
+         *************************************************************************/
+        let OFFICIAL_AREAS = [
+            { n: "LOMA CAMPANA", o: "YPF", t: "No Convencional", p: [[[-38.2936,-68.7477],[-38.2939,-68.9283],[-38.4200,-68.9282],[-38.4200,-68.9649],[-38.4802,-68.9649],[-38.5261,-68.5061],[-38.4460,-68.5067],[-38.4072,-68.5681],[-38.3668,-68.5151],[-38.3175,-68.5942],[-38.3292,-68.6104],[-38.3295,-68.6911],[-38.2936,-68.7477]]] },
+            { n: "LA AMARGA CHICA", o: "YPF", t: "No Convencional", p: [[[-38.1277,-68.6856],[-38.1272,-68.5420],[-38.0590,-68.6118],[-38.1585,-68.7709],[-38.2484,-68.6851],[-38.3292,-68.6104],[-38.3175,-68.5942],[-38.2478,-68.4983],[-38.2484,-68.6851],[-38.1277,-68.6856]]] },
+            { n: "BANDURRIA SUR", o: "YPF", t: "No Convencional", p: [[[-38.2183,-68.7153],[-38.2185,-68.8108],[-38.1910,-68.8108],[-38.1911,-68.9114],[-38.2939,-68.9113],[-38.2936,-68.7477],[-38.3295,-68.6911],[-38.3292,-68.6104],[-38.2183,-68.7153]]] },
+            { n: "BANDURRIA CENTRO", o: "PAE", t: "No Convencional", p: [[[-38.2183,-68.7153],[-38.1585,-68.7709],[-38.1323,-68.7711],[-38.1317,-68.9022],[-38.1005,-68.9023],[-38.1005,-68.9414],[-38.1655,-68.9414],[-38.1654,-68.9115],[-38.1911,-68.9114],[-38.1910,-68.8108],[-38.2185,-68.8108],[-38.2183,-68.7153]]] },
+            { n: "BANDURRIA NORTE", o: "Vista Energy", t: "No Convencional", p: [[[-38.1005,-68.9023],[-38.0641,-68.9024],[-38.0641,-69.0358],[-38.1655,-69.0359],[-38.1655,-68.9414],[-38.1005,-68.9414],[-38.1005,-68.9023]]] },
+            { n: "BAJADA DEL PALO OESTE", o: "Vista Energy", t: "No Convencional", p: [[[-38.1269,-68.4667],[-38.1277,-68.6856],[-38.2484,-68.6851],[-38.2478,-68.4983],[-38.2242,-68.4660],[-38.1269,-68.4667]]] },
+            { n: "BAJADA DEL PALO ESTE", o: "Vista Energy", t: "No Convencional", p: [[[-38.1036,-68.3471],[-38.1040,-68.4291],[-38.1268,-68.4290],[-38.1269,-68.4667],[-38.2242,-68.4660],[-38.2232,-68.2792],[-38.1999,-68.2452],[-38.1036,-68.3471]]] },
+            { n: "AGUADA FEDERAL", o: "Vista Energy", t: "No Convencional", p: [[[-38.1585,-68.7709],[-38.0772,-68.6407],[-38.0411,-68.6408],[-38.0414,-68.7714],[-38.1585,-68.7709]]] },
+            { n: "AGUADA DEL CHAÑAR", o: "YPF", t: "No Convencional", p: [[[-38.1270,-68.4841],[-38.1033,-68.4847],[-38.0756,-68.5127],[-38.0754,-68.5597],[-38.0410,-68.5978],[-38.0411,-68.6408],[-38.0772,-68.6407],[-38.0590,-68.6118],[-38.1272,-68.5420],[-38.1270,-68.4841]]] },
+            { n: "AGUADA CANEPA", o: "PAE", t: "No Convencional", p: [[[-38.1270,-68.4841],[-38.1267,-68.4290],[-38.1040,-68.4291],[-38.1036,-68.3471],[-38.0402,-68.4145],[-38.0410,-68.5978],[-38.0754,-68.5597],[-38.0756,-68.5127],[-38.1033,-68.4847],[-38.1270,-68.4841]]] },
+            { n: "RINCON DE ARANDA", o: "Pampa Energía", t: "No Convencional", p: [[[-38.0410,-68.5978],[-38.0402,-68.4145],[-37.9190,-68.5407],[-37.8987,-68.4988],[-37.8992,-68.6524],[-37.9375,-68.6580],[-38.0411,-68.6582],[-38.0410,-68.5978]]] },
+            { n: "SIERRA CHATA", o: "Pampa Energía", t: "No Convencional", p: [[[-37.9608,-69.2381],[-37.9597,-69.5462],[-38.1846,-69.5489],[-38.1862,-69.1152],[-38.0416,-69.1131],[-38.0415,-69.1700],[-38.0235,-69.1700],[-38.0234,-69.2269],[-37.9964,-69.2268],[-37.9964,-69.2382],[-37.9608,-69.2381]]] },
+            { n: "EL MANGRULLO", o: "Pampa Energía", t: "No Convencional", p: [[[-38.4906,-69.5374],[-38.4499,-69.5720],[-38.5988,-69.5731],[-38.5997,-69.3475],[-38.5486,-69.3997],[-38.5069,-69.4132],[-38.4862,-69.4637],[-38.4906,-69.5374]]] },
+            { n: "LAS TACANAS NORTE", o: "Pampa Energía", t: "No Convencional", p: [[[-38.6287,-69.6431],[-38.6456,-69.5735],[-38.4522,-69.5720],[-38.4709,-69.6417],[-38.6287,-69.6431]]] },
+            { n: "RINCON DEL MANGRULLO", o: "YPF", t: "No Convencional", p: [[[-38.5369,-69.2309],[-38.5373,-69.4091],[-38.5997,-69.3475],[-38.5994,-69.4411],[-38.6446,-69.4414],[-38.6451,-69.2313],[-38.5369,-69.2309]]] },
+            { n: "FORTIN DE PIEDRA", o: "Tecpetrol", t: "No Convencional", p: [[[-38.4447,-68.9649],[-38.4447,-69.0565],[-38.5155,-69.0565],[-38.5153,-69.2308],[-38.6216,-69.2312],[-38.6218,-68.9878],[-38.5164,-68.9878],[-38.4808,-68.9649],[-38.4447,-68.9649]]] },
+            { n: "LA CALERA", o: "Pluspetrol", t: "No Convencional", p: [[[-38.2642,-68.9877],[-38.2101,-68.9455],[-38.2579,-69.0792],[-38.4200,-69.0794],[-38.4200,-68.9282],[-38.2939,-68.9283],[-38.2642,-68.9877]]] },
+            { n: "BAJADA DE AÑELO", o: "Shell", t: "No Convencional", p: [[[-38.0641,-69.0358],[-38.0642,-69.1149],[-38.1159,-69.1151],[-38.1628,-69.0581],[-38.2579,-69.0582],[-38.2939,-68.9877],[-38.2939,-68.9113],[-38.1654,-68.9115],[-38.1655,-69.0359],[-38.0641,-69.0358]]] },
+            { n: "AGUADA DE LA ARENA", o: "YPF", t: "No Convencional", p: [[[-38.1159,-69.0752],[-38.1159,-69.1151],[-38.1862,-69.1152],[-38.1861,-69.1704],[-38.2577,-69.1705],[-38.2579,-69.0582],[-38.1628,-69.0581],[-38.1159,-69.0752]]] },
+            { n: "AGUADA PICHANA ESTE", o: "TotalEnergies", t: "No Convencional", p: [[[-38.5370,-69.2617],[-38.5155,-69.0565],[-38.4200,-69.0794],[-38.2579,-69.0792],[-38.1861,-69.1704],[-38.1856,-69.4007],[-38.3181,-69.3781],[-38.4276,-69.2855],[-38.5370,-69.2617]]] },
+            { n: "AGUADA PICHANA OESTE", o: "PAE", t: "No Convencional", p: [[[-38.5370,-69.2617],[-38.4276,-69.2855],[-38.3181,-69.3781],[-38.1856,-69.4007],[-38.1851,-69.5128],[-38.4939,-69.5150],[-38.5373,-69.4091],[-38.5370,-69.2617]]] },
+            { n: "AGUADA DE CASTRO", o: "PAE", t: "No Convencional", p: [[[-38.3455,-69.5139],[-38.1851,-69.5128],[-38.1841,-69.6243],[-38.3348,-69.6323],[-38.3575,-69.5598],[-38.3455,-69.5139]]] },
+            { n: "CRUZ DE LORENA", o: "Shell", t: "No Convencional", p: [[[-38.3736,-68.5043],[-38.2805,-68.3809],[-38.2414,-68.4895],[-38.3175,-68.5942],[-38.3668,-68.5151],[-38.4072,-68.5681],[-38.4460,-68.5067],[-38.3736,-68.5043]]] },
+            { n: "SIERRAS BLANCAS", o: "Shell", t: "No Convencional", p: [[[-38.4456,-68.3864],[-38.4460,-68.5067],[-38.5368,-68.5060],[-38.5627,-68.4256],[-38.6100,-68.4252],[-38.6346,-68.3918],[-38.6343,-68.3377],[-38.6010,-68.3378],[-38.4456,-68.3864]]] },
+            { n: "COIRON AMARGO NORTE", o: "Vista Energy", t: "Convencional", p: [[[-38.3096,-68.2556],[-38.2070,-68.2555],[-38.2242,-68.4660],[-38.2414,-68.4895],[-38.2805,-68.3809],[-38.3100,-68.3308],[-38.3096,-68.2556]]] },
+            { n: "COIRON AMARGO SUR ESTE", o: "PAE", t: "No Convencional", p: [[[-38.3096,-68.2556],[-38.3100,-68.3308],[-38.2805,-68.3809],[-38.3536,-68.4777],[-38.4339,-68.3873],[-38.4447,-68.2575],[-38.3096,-68.2556]]] },
+            { n: "COIRON AMARGO SUR OESTE", o: "Shell", t: "No Convencional", p: [[[-38.4456,-68.3872],[-38.3536,-68.4777],[-38.3736,-68.5043],[-38.4460,-68.5038],[-38.4456,-68.3872]]] },
+            { n: "MATA MORA NORTE", o: "Phoenix", t: "No Convencional", p: [[[-38.4862,-68.2558],[-38.4448,-68.2661],[-38.4456,-68.3864],[-38.5542,-68.3855],[-38.6054,-68.3092],[-38.6051,-68.2559],[-38.4862,-68.2558]]] },
+            { n: "MATA MORA SUR", o: "Phoenix", t: "No Convencional", p: [[[-38.6051,-68.2559],[-38.6054,-68.3092],[-38.5542,-68.3855],[-38.6012,-68.3851],[-38.6343,-68.3377],[-38.6339,-68.2560],[-38.6051,-68.2559]]] },
+            { n: "LINDERO ATRAVESADO", o: "PAE", t: "No Convencional", p: [[[-38.7516,-68.2323],[-38.6100,-68.4252],[-38.5627,-68.4256],[-38.5635,-68.6126],[-38.6749,-68.6677],[-38.8068,-68.2637],[-38.7516,-68.2323]]] },
+            { n: "LOMA LA LATA - SIERRA BARROSA", o: "YPF", t: "No Convencional", p: [[[-38.6482,-68.7209],[-38.5370,-68.7038],[-38.5260,-68.6209],[-38.5635,-68.6126],[-38.5628,-68.4460],[-38.4802,-68.9649],[-38.4994,-68.9878],[-38.6344,-68.9877],[-38.6884,-69.0647],[-38.8092,-69.0648],[-38.7891,-68.7789],[-38.7112,-68.5574],[-38.6482,-68.7209]]] },
+            { n: "LA ANGOSTURA SUR I y II", o: "YPF", t: "No Convencional", p: [[[-38.5799,-68.6206],[-38.5260,-68.6209],[-38.5370,-68.7038],[-38.6482,-68.7209],[-38.6483,-68.7793],[-38.7930,-68.5569],[-38.7112,-68.5574],[-38.6749,-68.6677],[-38.5799,-68.6206]]] },
+            { n: "RIO NEUQUEN", o: "YPF", t: "No Convencional", p: [[[-38.6793,-68.2555],[-38.6339,-68.2560],[-38.6346,-68.3918],[-38.7516,-68.2323],[-38.8068,-68.2637],[-38.8258,-68.1436],[-38.8572,-68.0938],[-38.7470,-68.1209],[-38.6793,-68.2555]]] },
+            { n: "AGUA DEL CAJON", o: "Capex", t: "No Convencional", p: [[[-38.9583,-68.2061],[-38.8972,-68.3076],[-38.7916,-68.3104],[-38.7928,-68.5100],[-38.9599,-68.5107],[-38.9583,-68.2061]]] },
+            { n: "SAN ROQUE", o: "TotalEnergies", t: "Convencional", p: [[[-37.7982,-68.8061],[-37.7984,-69.1146],[-38.0642,-69.1149],[-38.0641,-68.9024],[-38.1323,-68.7711],[-38.0411,-68.6582],[-37.9375,-68.6580],[-37.9378,-68.8058],[-37.7982,-68.8061]]] },
+            { n: "EL OREJANO", o: "YPF", t: "No Convencional", p: [[[-37.9412,-69.1944],[-37.9411,-69.2381],[-38.0234,-69.2269],[-38.0235,-69.1700],[-37.9699,-69.1699],[-37.9412,-69.1944]]] },
+            { n: "RINCON LA CENIZA", o: "Shell", t: "No Convencional", p: [[[-37.7717,-69.1694],[-37.7710,-69.2942],[-37.8701,-69.2946],[-37.9518,-69.2381],[-37.8968,-69.1136],[-37.7984,-69.1146],[-37.7717,-69.1694]]] },
+            { n: "LA ESCALONADA", o: "Shell", t: "No Convencional", p: [[[-37.5975,-69.1692],[-37.5969,-69.4119],[-37.6773,-69.3525],[-37.6776,-69.2416],[-37.7710,-69.2829],[-37.7717,-69.1694],[-37.5975,-69.1692]]] },
+            { n: "BAJO DEL CHOIQUE - LA INVERNADA", o: "Pluspetrol", t: "No Convencional", p: [[[-37.4629,-69.2443],[-37.5097,-69.2737],[-37.5053,-69.4613],[-37.5969,-69.4119],[-37.5975,-69.1692],[-37.7983,-69.1695],[-37.7984,-69.1000],[-37.6154,-69.0997],[-37.5015,-69.1367],[-37.4629,-69.2443]]] },
+            { n: "LOS TOLDOS I NORTE", o: "Tecpetrol", t: "No Convencional", p: [[[-37.6773,-69.3525],[-37.6107,-69.4120],[-37.5336,-69.5266],[-37.7115,-69.5097],[-37.7119,-69.4072],[-37.6773,-69.3525]]] },
+            { n: "LOS TOLDOS I SUR", o: "Pluspetrol", t: "No Convencional", p: [[[-37.6773,-69.3525],[-37.7119,-69.4072],[-37.7115,-69.5097],[-37.7703,-69.5101],[-37.7710,-69.2829],[-37.6776,-69.2416],[-37.6773,-69.3525]]] },
+            { n: "LOS TOLDOS II ESTE", o: "Tecpetrol", t: "No Convencional", p: [[[-37.4833,-69.2068],[-37.5269,-69.1690],[-37.5015,-69.0987],[-37.4560,-69.0987],[-37.3613,-69.1687],[-37.3932,-69.1982],[-37.4833,-69.2068]]] },
+            { n: "EL TRAPIAL ESTE", o: "Chevron", t: "No Convencional", p: [[[-37.5053,-69.4613],[-37.5096,-69.2948],[-37.3931,-69.2530],[-37.3613,-69.1816],[-37.3605,-69.4605],[-37.5053,-69.4613]]] },
+            { n: "BAJO DEL TORO NORTE", o: "YPF", t: "No Convencional", p: [[[-37.5798,-69.0257],[-37.4560,-69.0257],[-37.4560,-69.0987],[-37.5015,-69.1367],[-37.5814,-69.1369],[-37.5798,-69.0257]]] },
+            { n: "NARAMBUENA", o: "YPF", t: "No Convencional", p: [[[-37.3779,-68.9380],[-37.3550,-69.0300],[-37.3550,-69.1686],[-37.4559,-69.1689],[-37.4560,-68.9427],[-37.3779,-68.9380]]] },
+            { n: "FILO MORADO", o: "YPF", t: "Convencional", p: [[[-37.1931,-69.6187],[-37.1925,-69.7199],[-37.3592,-69.7215],[-37.3598,-69.6200],[-37.1931,-69.6187]]] }
+        ];
+
+        function getOperatorColor(op) {
+            const u = (op || '').toUpperCase();
+            if (u.includes('YPF')) return '#1d4ed8';
+            if (u.includes('PAMPA')) return '#9333ea';
+            if (u.includes('VISTA')) return '#f59e0b';
+            if (u.includes('PAE') || u.includes('PAN AMERICAN')) return '#16a34a';
+            if (u.includes('TECPETROL')) return '#dc2626';
+            if (u.includes('PLUSPETROL')) return '#0891b2';
+            if (u.includes('SHELL')) return '#eab308';
+            if (u.includes('TOTAL')) return '#0284c7';
+            if (u.includes('PHOENIX')) return '#059669';
+            if (u.includes('CHEVRON')) return '#1e3a8a';
+            if (u.includes('CAPEX') || u.includes('GEOPARK')) return '#0d9488';
+            return '#64748b';
+        }
+
+        // Ray-Casting Point-in-Polygon algorithm
+        function isPointInRing(lat, lng, ring) {
+            let inside = false;
+            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                const xi = ring[i][0], yi = ring[i][1];
+                const xj = ring[j][0], yj = ring[j][1];
+                const intersect = ((yi > lng) !== (yj > lng)) &&
+                    (lat < (xj - xi) * (lng - yi) / ((yj - yi) || 1e-12) + xi);
+                if (intersect) inside = !inside;
+            }
+            return inside;
+        }
+
+        function detectOfficialAreaByCoords(lat, lng) {
+            for (let i = 0; i < OFFICIAL_AREAS.length; i++) {
+                const area = OFFICIAL_AREAS[i];
+                if (!area.p) continue;
+                for (let r = 0; r < area.p.length; r++) {
+                    if (isPointInRing(lat, lng, area.p[r])) return area;
+                }
+            }
+            return null;
+        }
+
+        /*************************************************************************
+         * 4. MAPA LEAFLET, CAPA VECTORIAL Y AUTO-FALLBACK DE TILES
+         *************************************************************************/
+        let map = null;
+        let baseVectorLayer = null;
+        let areasLayer = null;
+        let areaLabelsLayer = null;
+        let rigsLayer = null;
+        let userGpsMarker = null;
+
+        let showAreas = true;
+        let showAreaLabels = false;
+        let currentOpFilter = 'TODAS';
+        let tileIdx = 0;
+        let currentBaseTile = null;
+        let tileErrorCount = 0;
+        let isAdmin = false;
+        let isNewRigMode = false;
+
+        const TILE_PROVIDERS = [
+            { name: 'Satélite', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: 'Esri Satélite' },
+            { name: 'Mapa', url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', attr: 'CartoDB' },
+            { name: 'Calles', url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attr: 'OpenStreetMap' }
+        ];
+
+        window.addEventListener('load', () => {
+            initAppSafely();
+        });
+
+        function initAppSafely() {
+            const diagBanner = document.getElementById('diagnosticBanner');
+            const diagText = document.getElementById('diagnosticText');
+
+            try {
+                if (typeof L === 'undefined') {
+                    diagBanner.classList.remove('hidden');
+                    diagText.textContent = '⚠️ Esperando mapa (revisá tu señal de internet)...';
+                    setTimeout(initAppSafely, 1200);
+                    return;
+                }
+
+                diagBanner.classList.add('hidden');
+                document.getElementById('sheetsApiUrl').value = API_URL;
+
+                if (!map) {
+                    map = L.map('map', {
+                        center: [-38.22, -68.85],
+                        zoom: 8,
+                        zoomControl: false
+                    });
+
+                    loadBaseTileLayer(0);
+
+                    baseVectorLayer = L.layerGroup().addTo(map);
+                    areasLayer = L.layerGroup().addTo(map);
+                    areaLabelsLayer = L.layerGroup();
+                    rigsLayer = L.layerGroup().addTo(map);
+
+                    drawBasinBaseVectorReference();
+
+                    map.on('zoomend', () => {
+                        if (showAreas && (showAreaLabels || map.getZoom() >= 10)) {
+                            if (!map.hasLayer(areaLabelsLayer)) map.addLayer(areaLabelsLayer);
+                        } else {
+                            if (map.hasLayer(areaLabelsLayer)) map.removeLayer(areaLabelsLayer);
+                        }
+                    });
+
+                    if (window.ResizeObserver) {
+                        const ro = new ResizeObserver(() => {
+                            if (map) map.invalidateSize();
+                        });
+                        ro.observe(document.getElementById('mainContainer'));
+                    }
+                }
+
+                renderPolygons();
+                renderRigs();
+                renderEquipmentList();
+                populateReportSelect();
+                renderPendingQueue();
+
+                // Immediate live sync with Google Sheets
+                syncFromGoogleSheets(true);
+
+                setTimeout(() => { if (map) map.invalidateSize(); }, 250);
+                setTimeout(() => { if (map) map.invalidateSize(); }, 800);
+
+            } catch (err) {
+                diagBanner.classList.remove('hidden');
+                diagText.textContent = '⚠️ Error al iniciar mapa: ' + err.message;
+            }
+        }
+
+        function loadBaseTileLayer(idx) {
+            tileIdx = idx % TILE_PROVIDERS.length;
+            tileErrorCount = 0;
+            const prov = TILE_PROVIDERS[tileIdx];
+            if (currentBaseTile) map.removeLayer(currentBaseTile);
+
+            currentBaseTile = L.tileLayer(prov.url, {
+                maxZoom: 18,
+                attribution: prov.attr
+            });
+
+            currentBaseTile.on('tileerror', () => {
+                tileErrorCount++;
+                if (tileErrorCount >= 4 && tileIdx < TILE_PROVIDERS.length - 1) {
+                    loadBaseTileLayer(tileIdx + 1);
+                }
+            });
+
+            currentBaseTile.addTo(map);
+            currentBaseTile.bringToBack();
+            document.getElementById('baseTileName').textContent = prov.name;
+        }
+
+        function drawBasinBaseVectorReference() {
+            if (!baseVectorLayer) return;
+            baseVectorLayer.clearLayers();
+
+            // Key Highways
+            const routes = [
+                { name: 'RP 7', color: '#f59e0b', pts: [[-38.826, -68.143], [-38.610, -68.308], [-38.445, -68.420], [-38.354, -68.789], [-38.280, -69.120]] },
+                { name: 'RP 17', color: '#fb923c', pts: [[-38.354, -68.789], [-38.520, -68.960], [-38.750, -69.110], [-38.936, -69.180]] },
+                { name: 'RP 5 / RP 6', color: '#facc15', pts: [[-38.354, -68.789], [-38.040, -68.750], [-37.750, -68.850], [-37.392, -68.926]] },
+                { name: 'RN 151', color: '#94a3b8', pts: [[-37.878, -67.795], [-38.350, -67.980], [-38.933, -67.990]] },
+                { name: 'RN 22', color: '#94a3b8', pts: [[-38.951, -68.059], [-38.940, -68.600], [-38.936, -69.230]] }
+            ];
+
+            routes.forEach(rt => {
+                L.polyline(rt.pts, { color: rt.color, weight: 2, opacity: 0.55, dashArray: '5, 5' })
+                    .bindTooltip(rt.name)
+                    .addTo(baseVectorLayer);
+            });
+
+            // Key Rivers
+            const rivers = [
+                { name: 'Río Neuquén', pts: [[-37.380, -68.920], [-37.900, -68.810], [-38.365, -68.790], [-38.550, -68.420], [-38.820, -68.140], [-38.985, -68.010]] },
+                { name: 'Río Limay', pts: [[-39.250, -68.750], [-39.050, -68.350], [-38.985, -68.010]] }
+            ];
+
+            rivers.forEach(rv => {
+                L.polyline(rv.pts, { color: '#38bdf8', weight: 2.5, opacity: 0.45 })
+                    .bindTooltip(rv.name)
+                    .addTo(baseVectorLayer);
+            });
+
+            // Key Towns
+            const cities = [
+                { name: 'Añelo', lat: -38.3540, lng: -68.7894 },
+                { name: 'Rincón de los Sauces', lat: -37.3925, lng: -68.9261 },
+                { name: 'S. P. del Chañar', lat: -38.6105, lng: -68.3082 },
+                { name: 'Neuquén', lat: -38.9516, lng: -68.0591 },
+                { name: 'Cutral Co', lat: -38.9365, lng: -69.2305 }
+            ];
+
+            cities.forEach(c => {
+                L.circleMarker([c.lat, c.lng], {
+                    radius: 4, color: '#fbbf24', weight: 1.5, fillColor: '#0f172a', fillOpacity: 0.9
+                })
+                .bindTooltip(c.name, { permanent: true, direction: 'right', className: 'city-label-tooltip', offset: [4, 0] })
+                .addTo(baseVectorLayer);
+            });
+        }
+
+        function retryMapInit() {
+            initAppSafely();
+        }
+
+        /*************************************************************************
+         * 5. SINCRONIZACIÓN EN VIVO CON GOOGLE SHEETS (CON TIMEOUT ANTI-BLOQUEO)
+         *************************************************************************/
+        async function syncFromGoogleSheets(silent = false) {
+            const pill = document.getElementById('liveStatusPill');
+            const syncSource = document.getElementById('syncSourceText');
+            const syncBtn = document.getElementById('btnManualSync');
+
+            pill.className = "bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold px-2 py-1 rounded-lg uppercase";
+            pill.textContent = "🔄 Conectando";
+            if (syncBtn) syncBtn.classList.add('animate-spin');
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+            try {
+                const res = await fetch(API_URL, {
+                    method: 'GET',
+                    cache: 'no-store',
+                    signal: controller.signal
+                });
+                clearTimeout(timeoutId);
+
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                const data = await res.json();
+
+                if (data && data.status === 'ok') {
+                    // Map Rigs from Sheets
+                    if (Array.isArray(data.rigs) && data.rigs.length > 0) {
+                        const syncedRigs = [];
+                        data.rigs.forEach(item => {
+                            let lat = NaN, lng = NaN;
+                            if (item.coords && String(item.coords).includes(',')) {
+                                const parts = String(item.coords).split(',');
+                                lat = parseFloat(parts[0].trim());
+                                lng = parseFloat(parts[1].trim());
+                            }
+
+                            const localMatch = DEFAULT_RIGS.find(r =>
+                                r.id.toUpperCase() === String(item.id).toUpperCase() ||
+                                r.name.toUpperCase() === String(item.nombre).toUpperCase()
+                            );
+
+                            if ((isNaN(lat) || isNaN(lng)) && localMatch) {
+                                lat = localMatch.lat;
+                                lng = localMatch.lng;
+                            }
+
+                            if (!isNaN(lat) && !isNaN(lng)) {
+                                const detectedBlock = detectOfficialAreaByCoords(lat, lng);
+                                const areaName = item.pad && item.pad !== "Sin especificar"
+                                    ? item.pad
+                                    : (item.yacimiento || (detectedBlock ? detectedBlock.n : (localMatch ? localMatch.area : 'Cuenca Neuquina')));
+
+                                syncedRigs.push({
+                                    id: String(item.id || item.nombre),
+                                    name: String(item.nombre || item.id),
+                                    operator: String(item.operadora || (detectedBlock ? detectedBlock.o : (localMatch ? localMatch.operator : 'YPF'))),
+                                    area: areaName,
+                                    lat: lat,
+                                    lng: lng,
+                                    phase: String(item.operacion && item.operacion !== "Sin datos" ? item.operacion : (localMatch ? localMatch.phase : 'En operación')),
+                                    updatedAt: String(item.fecha || (localMatch ? localMatch.updatedAt : new Date().toISOString().slice(0, 10))),
+                                    notes: String(item.notas || (localMatch ? localMatch.notes : ''))
+                                });
+                            }
+                        });
+
+                        if (syncedRigs.length > 0) {
+                            rigsDatabase = syncedRigs;
+                            localStorage.setItem(CACHE_RIGS_KEY, JSON.stringify(rigsDatabase));
+                        }
+                    }
+
+                    // Map Pending Reports from Sheets
+                    if (Array.isArray(data.pendientes)) {
+                        pendingReports = data.pendientes.map(p => {
+                            let lat = -38.354, lng = -68.789;
+                            if (p.coords && String(p.coords).includes(',')) {
+                                const pts = String(p.coords).split(',');
+                                const pLat = parseFloat(pts[0].trim());
+                                const pLng = parseFloat(pts[1].trim());
+                                if (!isNaN(pLat) && !isNaN(pLng)) { lat = pLat; lng = pLng; }
+                            }
+                            const detected = detectOfficialAreaByCoords(lat, lng);
+                            return {
+                                id: String(p.idReporte || ('FILA-' + p.fila)),
+                                fila: p.fila,
+                                rigId: String(p.idEquipo),
+                                rigName: String(p.idEquipo),
+                                operator: detected ? detected.o : 'Cuenca Neuquina',
+                                area: String(p.pad || (detected ? detected.n : 'Sin especificar')),
+                                lat: lat,
+                                lng: lng,
+                                phase: String(p.operacion || 'En operación'),
+                                user: String(p.usuario || 'Comunidad'),
+                                notes: String(p.notas || ''),
+                                fecha: String(p.fecha || '')
+                            };
+                        });
+                        localStorage.setItem(CACHE_PEND_KEY, JSON.stringify(pendingReports));
+                    }
+
+                    renderRigs();
+                    renderEquipmentList();
+                    populateReportSelect();
+                    renderPendingQueue();
+
+                    const nowStr = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+                    pill.className = "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold px-2 py-1 rounded-lg uppercase";
+                    pill.textContent = "🟢 En Vivo";
+                    if (syncSource) {
+                        syncSource.textContent = "🟢 Datos al día";
+                        syncSource.className = "text-emerald-400 font-semibold";
+                    }
+                    document.getElementById('lastSyncTimestamp').textContent = `Última sincronización: Hoy a las ${nowStr} (${rigsDatabase.length} equipos)`;
+                    document.getElementById('adminApiStatusBadge').textContent = "🟢 Conectado en Vivo";
+                    document.getElementById('adminApiStatusBadge').className = "text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
+
+                    if (!silent) showToast(`🟢 Mapa actualizado (${rigsDatabase.length} equipos)`);
+                } else {
+                    throw new Error("Respuesta inválida de Google Sheets");
+                }
+            } catch (err) {
+                clearTimeout(timeoutId);
+                pill.className = "bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold px-2 py-1 rounded-lg uppercase";
+                pill.textContent = "🟡 Offline";
+                if (syncSource) {
+                    syncSource.textContent = "🟡 Sin señal (caché local)";
+                    syncSource.className = "text-amber-300 font-semibold";
+                }
+                document.getElementById('adminApiStatusBadge').textContent = "🟡 Modo Offline / Caché";
+                document.getElementById('adminApiStatusBadge').className = "text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30";
+                if (!silent) showToast("🟡 Sin señal. Mostrando última ubicación guardada.");
+            } finally {
+                if (syncBtn) syncBtn.classList.remove('animate-spin');
+            }
+        }
+
+        function copyApiUrl() {
+            const input = document.getElementById('sheetsApiUrl');
+            input.select();
+            input.setSelectionRange(0, 99999);
+            try {
+                document.execCommand('copy');
+                showToast("📋 Enlace copiado");
+            } catch (e) {
+                showToast("⚠️ No se pudo copiar");
+            }
+        }
+
+        /*************************************************************************
+         * 6. RENDERIZADO DE POLÍGONOS Y ETIQUETAS DE ÁREAS
+         *************************************************************************/
+        function getPolygonCenter(ring) {
+            let lat = 0, lng = 0;
+            for (let i = 0; i < ring.length; i++) {
+                lat += ring[i][0];
+                lng += ring[i][1];
+            }
+            return [lat / ring.length, lng / ring.length];
+        }
+
+        function renderPolygons() {
+            if (!areasLayer) return;
+            areasLayer.clearLayers();
+            areaLabelsLayer.clearLayers();
+            document.getElementById('areasCountBadge').textContent = OFFICIAL_AREAS.length;
+
+            if (!showAreas) return;
+
+            const query = (document.getElementById('searchMapInput').value || '').trim().toLowerCase();
+
+            OFFICIAL_AREAS.forEach(area => {
+                const matchOp = currentOpFilter === 'TODAS' || area.o.toUpperCase().includes(currentOpFilter.toUpperCase());
+                const matchSearch = !query || area.n.toLowerCase().includes(query) || area.o.toLowerCase().includes(query);
+
+                if (!matchOp && !query) return;
+
+                const color = getOperatorColor(area.o);
+                const highlight = query && matchSearch;
+
+                const poly = L.polygon(area.p, {
+                    color: highlight ? '#fbbf24' : color,
+                    weight: highlight ? 3 : 1.8,
+                    opacity: 0.9,
+                    fillColor: color,
+                    fillOpacity: highlight ? 0.45 : 0.24
+                });
+
+                poly.bindPopup(`
+                    <div class="min-w-[170px]">
+                        <span class="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded text-white" style="background:${color};">${area.o}</span>
+                        <h4 class="font-extrabold text-sm text-white mt-1.5">${area.n}</h4>
+                        <p class="text-[11px] text-slate-300 mt-0.5">${area.t || 'Concesión Oficial'}</p>
+                    </div>
+                `);
+
+                poly.addTo(areasLayer);
+
+                if (area.p && area.p[0] && area.p[0].length > 0) {
+                    const center = getPolygonCenter(area.p[0]);
+                    L.tooltip({
+                        permanent: true,
+                        direction: 'center',
+                        className: 'area-label-tooltip'
+                    })
+                    .setLatLng(center)
+                    .setContent(area.n)
+                    .addTo(areaLabelsLayer);
+                }
+            });
+
+            if (showAreas && (showAreaLabels || (map && map.getZoom() >= 10))) {
+                if (!map.hasLayer(areaLabelsLayer)) map.addLayer(areaLabelsLayer);
+            } else {
+                if (map && map.hasLayer(areaLabelsLayer)) map.removeLayer(areaLabelsLayer);
+            }
+        }
+
+        function toggleAreasVisibility() {
+            showAreas = !showAreas;
+            const btn = document.getElementById('btnToggleAreas');
+            btn.className = showAreas
+                ? 'px-3 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs border border-amber-400 shadow-lg shrink-0 active:scale-95'
+                : 'px-3 py-2.5 rounded-xl bg-slate-900/95 text-slate-400 font-bold text-xs border border-slate-700 shadow-lg shrink-0 active:scale-95';
+            renderPolygons();
+        }
+
+        function toggleLabelsVisibility() {
+            showAreaLabels = !showAreaLabels;
+            const labelEl = document.getElementById('labelsStateText');
+            if (labelEl) labelEl.textContent = showAreaLabels ? 'Siempre Visibles' : 'Auto (Zoom)';
+            renderPolygons();
+            showToast(showAreaLabels ? '🏷️ Etiquetas fijas activadas' : '🏷️ Etiquetas automáticas por zoom');
+        }
+
+        /*************************************************************************
+         * 7. IMPORTADOR DE ARCHIVO .KML (CONTROLADO DESDE ADMIN)
+         *************************************************************************/
+        function handleKMLUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const parser = new DOMParser();
+                    const doc = parser.parseFromString(e.target.result, 'text/xml');
+                    const placemarks = doc.getElementsByTagName('Placemark');
+                    const imported = [];
+
+                    for (let i = 0; i < placemarks.length; i++) {
+                        const pm = placemarks[i];
+                        let name = '';
+                        let operator = 'Otras';
+                        let type = 'KML Importado';
+
+                        const sData = pm.getElementsByTagName('SimpleData');
+                        for (let s = 0; s < sData.length; s++) {
+                            const key = (sData[s].getAttribute('name') || '').toUpperCase();
+                            const val = (sData[s].textContent || '').trim();
+                            if (key === 'NOMBRE' && val) name = val;
+                            if ((key === 'OPERADOR' || key === 'TITULAR') && val) operator = val;
+                            if (key === 'TIPO_AREA' && val) type = val;
+                        }
+
+                        if (!name) {
+                            const nameEl = pm.getElementsByTagName('name')[0];
+                            if (nameEl && nameEl.textContent) name = nameEl.textContent.trim();
+                        }
+
+                        const coordEls = pm.getElementsByTagName('coordinates');
+                        const polys = [];
+                        for (let c = 0; c < coordEls.length; c++) {
+                            const tokens = (coordEls[c].textContent || '').trim().split(/\s+/);
+                            const ring = [];
+                            tokens.forEach(t => {
+                                const parts = t.split(',');
+                                if (parts.length >= 2) {
+                                    const lng = parseFloat(parts[0]);
+                                    const lat = parseFloat(parts[1]);
+                                    if (!isNaN(lat) && !isNaN(lng)) ring.push([lat, lng]);
+                                }
+                            });
+                            if (ring.length >= 3) polys.push(ring);
+                        }
+
+                        if (polys.length > 0) {
+                            imported.push({ n: name || `Bloque #${i + 1}`, o: operator, t: type, p: polys });
+                        }
+                    }
+
+                    if (imported.length === 0) {
+                        showToast('⚠️ No se encontraron polígonos válidos en el KML');
+                        return;
+                    }
+
+                    OFFICIAL_AREAS = imported;
+                    showAreas = true;
+                    renderPolygons();
+                    switchMainTab('map');
+                    showToast(`📂 ¡KML cargado! ${imported.length} áreas dibujadas`);
+                } catch (err) {
+                    showToast('⚠️ Error al procesar el archivo KML');
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        /*************************************************************************
+         * 8. RENDERIZADO DE RIGS Y POPUPS (GOOGLE MAPS + WHATSAPP)
+         *************************************************************************/
+        function getFreshnessInfo(dateStr) {
+            const d = new Date(dateStr + 'T12:00:00');
+            const days = isNaN(d.getTime()) ? 0 : Math.max(0, Math.floor((REF_TODAY - d) / (1000 * 60 * 60 * 24)));
+            const ok = days <= 15;
+            return {
+                days,
+                ok,
+                dotColor: ok ? '#4ade80' : '#fbbf24',
+                label: ok ? `✅ Al día (${days}d)` : `⚠️ Revisar (+${days}d)`,
+                badgeClass: ok ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+            };
+        }
+
+        function getRigBadgeColor(name) {
+            const u = (name || '').toUpperCase();
+            if (u.includes('DLS')) return '#ea580c';
+            if (u.includes('NBR') || u.includes('NABORS')) return '#0284c7';
+            if (u.includes('HP') || u.includes('H&P')) return '#16a34a';
+            if (u.includes('SAI')) return '#9333ea';
+            return '#7c3aed';
+        }
+
+        function renderRigs() {
+            if (!rigsLayer) return;
+            rigsLayer.clearLayers();
+
+            const query = (document.getElementById('searchMapInput').value || '').trim().toLowerCase();
+            const filtered = rigsDatabase.filter(r => {
+                const matchOp = currentOpFilter === 'TODAS' || r.operator.toUpperCase().includes(currentOpFilter.toUpperCase());
+                const matchText = !query || r.name.toLowerCase().includes(query) || r.area.toLowerCase().includes(query) || r.operator.toLowerCase().includes(query);
+                return matchOp && matchText;
+            });
+
+            document.getElementById('rigTotalBadge').textContent = rigsDatabase.length;
+            document.getElementById('visibleRigsBadge').textContent = filtered.length;
+            document.getElementById('navEquiposLabel').textContent = `Equipos (${rigsDatabase.length})`;
+
+            filtered.forEach(rig => {
+                const fresh = getFreshnessInfo(rig.updatedAt);
+                const bg = getRigBadgeColor(rig.name);
+                const detectedBlock = detectOfficialAreaByCoords(rig.lat, rig.lng);
+                const blockTag = detectedBlock ? `<div class="text-[10px] text-emerald-400 font-semibold">📐 Bloque: ${detectedBlock.n}</div>` : '';
+
+                const icon = L.divIcon({
+                    className: '',
+                    iconSize: [0, 0],
+                    html: `
+                        <div class="rig-pin-wrapper">
+                            <div class="rig-pin-badge" style="background:${bg}; color:#fff;">
+                                <span style="width:7px;height:7px;border-radius:999px;background:${fresh.dotColor};display:inline-block;"></span>
+                                <span>${rig.name}</span>
+                            </div>
+                            <div class="rig-pin-tip" style="border-top-color:${bg};"></div>
+                        </div>
+                    `
+                });
+
+                const gmapsLink = `https://www.google.com/maps/dir/?api=1&destination=${rig.lat},${rig.lng}`;
+                const waText = encodeURIComponent(
+                    `📍 *Ubicación de Equipo - GeoRigs Vaca Muerta*\n` +
+                    `🛠️ *Rig:* ${rig.name}\n` +
+                    `🏢 *Operadora:* ${rig.operator}\n` +
+                    `🗺️ *Área:* ${rig.area}\n` +
+                    `⚙️ *Etapa:* ${rig.phase}\n` +
+                    `📌 *Coordenadas:* ${rig.lat}, ${rig.lng}\n` +
+                    `🚗 *Ir con Google Maps:* https://www.google.com/maps?q=${rig.lat},${rig.lng}\n` +
+                    `_GeoRigs Vaca Muerta - Matías Scapin_`
+                );
+
+                const popupHtml = `
+                    <div class="min-w-[230px] space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-extrabold text-[10px]">${rig.operator}</span>
+                            <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${fresh.badgeClass}">${fresh.label}</span>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-extrabold text-white leading-tight">${rig.name}</h3>
+                            <p class="text-xs text-sky-400 font-semibold">🗺️ ${rig.area}</p>
+                            ${blockTag}
+                        </div>
+                        <div class="bg-slate-950/90 border border-slate-800 rounded-lg p-2 text-[11px] space-y-1">
+                            <div><span class="text-slate-400">Etapa:</span> <strong class="text-amber-400">${rig.phase}</strong></div>
+                            <div><span class="text-slate-400">Fecha:</span> <span class="text-slate-200">${rig.updatedAt}</span></div>
+                            ${rig.notes ? `<div class="text-slate-300 italic">"${rig.notes}"</div>` : ''}
+                            <div class="font-mono text-[10px] text-slate-400">${rig.lat.toFixed(5)}, ${rig.lng.toFixed(5)}</div>
+                        </div>
+                        <div class="flex flex-col gap-1.5 pt-1">
+                            <a href="${gmapsLink}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-3 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-xs text-center shadow">
+                                🚗 Ir al Pozo (Google Maps)
+                            </a>
+                            <a href="https://wa.me/?text=${waText}" target="_blank" rel="noopener noreferrer" class="w-full py-2 px-3 rounded-xl bg-slate-800 border border-slate-700 text-emerald-400 font-bold text-xs text-center">
+                                📲 Pasar Pin por WhatsApp
+                            </a>
+                        </div>
+                    </div>
+                `;
+
+                L.marker([rig.lat, rig.lng], { icon })
+                    .bindPopup(popupHtml)
+                    .addTo(rigsLayer);
+            });
+        }
+
+        function filterByOperator(op) {
+            currentOpFilter = op;
+            document.querySelectorAll('.op-pill').forEach(btn => {
+                if (btn.dataset.op === op) {
+                    btn.className = 'op-pill px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-amber-500 text-slate-950 shadow shrink-0';
+                } else {
+                    btn.className = 'op-pill px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/95 text-slate-300 border border-slate-700 shadow shrink-0';
+                }
+            });
+            renderPolygons();
+            renderRigs();
+        }
+
+        function applyMapFilters() {
+            const val = document.getElementById('searchMapInput').value;
+            document.getElementById('clearMapSearch').classList.toggle('hidden', !val);
+            renderPolygons();
+            renderRigs();
+        }
+
+        function clearMapSearch() {
+            document.getElementById('searchMapInput').value = '';
+            applyMapFilters();
+        }
+
+        function cycleBaseTile() {
+            loadBaseTileLayer(tileIdx + 1);
+        }
+
+        function centerOnUserGPS() {
+            if (!navigator.geolocation) {
+                showToast('⚠️ GPS no disponible');
+                return;
+            }
+            showToast('🎯 Buscando tu ubicación GPS...');
+            navigator.geolocation.getCurrentPosition(
+                pos => {
+                    const { latitude, longitude } = pos.coords;
+                    if (userGpsMarker) map.removeLayer(userGpsMarker);
+                    userGpsMarker = L.circleMarker([latitude, longitude], {
+                        radius: 8, color: '#fff', weight: 2, fillColor: '#0ea5e9', fillOpacity: 1
+                    }).addTo(map).bindPopup('📍 Tu ubicación actual').openPopup();
+                    map.setView([latitude, longitude], 12);
+                },
+                () => {
+                    map.setView([-38.354, -68.789], 11);
+                    showToast('📍 Centrado en Añelo (GPS sin permiso)');
+                }
+            );
+        }
+
+        function fitAllRigsBounds() {
+            if (!map || rigsDatabase.length === 0) return;
+            const bounds = L.latLngBounds(rigsDatabase.map(r => [r.lat, r.lng]));
+            map.fitBounds(bounds, { padding: [35, 35] });
+        }
+
+        function toggleColorLegend() {
+            document.getElementById('colorLegendPanel').classList.toggle('hidden');
+        }
+
+        /*************************************************************************
+         * 9. PESTAÑA 2: LISTA DE EQUIPOS
+         *************************************************************************/
+        function renderEquipmentList() {
+            const container = document.getElementById('equipmentCardsContainer');
+            const opFilter = document.getElementById('listOpFilter').value;
+            const q = (document.getElementById('listSearchBox').value || '').toLowerCase();
+
+            const list = rigsDatabase.filter(r => {
+                const okOp = opFilter === 'TODAS' || r.operator.toUpperCase().includes(opFilter.toUpperCase());
+                const okQ = !q || r.name.toLowerCase().includes(q) || r.area.toLowerCase().includes(q);
+                return okOp && okQ;
+            });
+
+            container.innerHTML = list.map(rig => {
+                const fresh = getFreshnessInfo(rig.updatedAt);
+                const gmaps = `https://www.google.com/maps/dir/?api=1&destination=${rig.lat},${rig.lng}`;
+                const wa = encodeURIComponent(`📍 *Rig ${rig.name}* (${rig.operator} - ${rig.area})\n⚙️ Etapa: ${rig.phase}\n🚗 https://www.google.com/maps?q=${rig.lat},${rig.lng}\n_GeoRigs Vaca Muerta - Matías Scapin_`);
+
+                return `
+                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5 shadow">
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <div class="flex items-center gap-1.5">
+                                    <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-extrabold text-[10px]">${rig.operator}</span>
+                                    <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${fresh.badgeClass}">${fresh.label}</span>
+                                </div>
+                                <h3 class="text-base font-extrabold text-white mt-1">${rig.name}</h3>
+                                <p class="text-xs text-sky-400 font-semibold">🗺️ ${rig.area}</p>
+                            </div>
+                            <span class="px-2 py-1 rounded-lg bg-slate-800 text-amber-400 font-bold text-[11px] border border-slate-700">${rig.phase}</span>
+                        </div>
+                        <div class="text-[11px] font-mono text-slate-400 bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-800 flex justify-between">
+                            <span>${rig.lat.toFixed(5)}, ${rig.lng.toFixed(5)}</span>
+                            <span>${rig.updatedAt}</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-1.5 pt-0.5">
+                            <button onclick="jumpToRigOnMap('${rig.id}')" class="py-2 rounded-xl bg-slate-800 text-white font-bold text-xs">🗺️ Mapa</button>
+                            <a href="${gmaps}" target="_blank" rel="noopener noreferrer" class="py-2 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-xs text-center">🚗 Ir al Pozo</a>
+                            <a href="https://wa.me/?text=${wa}" target="_blank" rel="noopener noreferrer" class="py-2 rounded-xl bg-slate-800 border border-slate-700 text-emerald-400 font-bold text-xs text-center">📲 WhatsApp</a>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function jumpToRigOnMap(rigId) {
+            const rig = rigsDatabase.find(r => r.id === rigId);
+            if (!rig) return;
+            switchMainTab('map');
+            setTimeout(() => {
+                if (map) map.setView([rig.lat, rig.lng], 12);
+            }, 200);
+        }
+
+        function openNewRigForm() {
+            switchMainTab('report');
+            setReportRigMode(true);
+            setTimeout(() => {
+                document.getElementById('repNewRigName').focus();
+            }, 150);
+        }
+
+        /*************************************************************************
+         * 10. PESTAÑA 3 Y 4: REPORTAR / NUEVO RIG Y PANEL ADMIN
+         *************************************************************************/
+        function populateReportSelect() {
+            const sel = document.getElementById('repRigSelect');
+            const prevVal = sel.value;
+            sel.innerHTML = rigsDatabase.map(r => `<option value="${r.id}">${r.name} (${r.operator} - ${r.area})</option>`).join('');
+            if (prevVal && [...sel.options].some(o => o.value === prevVal)) {
+                sel.value = prevVal;
+            }
+            if (!isNewRigMode) {
+                onReportRigChange(sel.value);
+            }
+        }
+
+        function setReportRigMode(newMode) {
+            isNewRigMode = newMode;
+            const btnExist = document.getElementById('btnModeExistingRig');
+            const btnNew = document.getElementById('btnModeNewRig');
+            const existBlock = document.getElementById('existingRigBlock');
+            const newBlock = document.getElementById('newRigBlock');
+            const newInput = document.getElementById('repNewRigName');
+
+            if (newMode) {
+                btnNew.className = 'py-2 rounded-lg bg-amber-500 text-slate-950 font-extrabold text-xs transition shadow';
+                btnExist.className = 'py-2 rounded-lg text-slate-300 font-bold text-xs transition';
+                existBlock.classList.add('hidden');
+                newBlock.classList.remove('hidden');
+                newInput.required = true;
+                newInput.value = '';
+                document.getElementById('repArea').value = '';
+                document.getElementById('repCoords').value = '';
+                document.getElementById('repNotes').value = '';
+            } else {
+                btnExist.className = 'py-2 rounded-lg bg-amber-500 text-slate-950 font-extrabold text-xs transition shadow';
+                btnNew.className = 'py-2 rounded-lg text-slate-300 font-bold text-xs transition';
+                newBlock.classList.add('hidden');
+                existBlock.classList.remove('hidden');
+                newInput.required = false;
+                onReportRigChange(document.getElementById('repRigSelect').value);
+            }
+        }
+
+        function onReportRigChange(val) {
+            if (isNewRigMode) return;
+            const rig = rigsDatabase.find(r => r.id === val);
+            if (rig) {
+                document.getElementById('repOperator').value = rig.operator;
+                document.getElementById('repArea').value = rig.area;
+                document.getElementById('repCoords').value = `${rig.lat}, ${rig.lng}`;
+            }
+        }
+
+        function autoDetectAreaFromCoordsInput(coordStr) {
+            if (!coordStr || !coordStr.includes(',')) return;
+            const parts = coordStr.split(',');
+            const lat = parseFloat(parts[0].trim());
+            const lng = parseFloat(parts[1].trim());
+            if (isNaN(lat) || isNaN(lng)) return;
+
+            const block = detectOfficialAreaByCoords(lat, lng);
+            if (block) {
+                document.getElementById('repArea').value = block.n;
+                const opSel = document.getElementById('repOperator');
+                for (let i = 0; i < opSel.options.length; i++) {
+                    if (block.o.toUpperCase().includes(opSel.options[i].value.toUpperCase())) {
+                        opSel.selectedIndex = i;
+                        break;
+                    }
+                }
+            }
+        }
+
+        function grabGPSForReport() {
+            if (!navigator.geolocation) {
+                showToast('⚠️ GPS no disponible');
+                return;
+            }
+            showToast('🎯 Capturando tu GPS...');
+            navigator.geolocation.getCurrentPosition(
+                pos => {
+                    const str = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
+                    document.getElementById('repCoords').value = str;
+                    autoDetectAreaFromCoordsInput(str);
+                    showToast('✅ Ubicación GPS capturada');
+                },
+                () => {
+                    const fallbackStr = '-38.354120, -68.789410';
+                    document.getElementById('repCoords').value = fallbackStr;
+                    autoDetectAreaFromCoordsInput(fallbackStr);
+                    showToast('📍 Coordenadas de referencia cargadas');
+                }
+            );
+        }
+
+        function autoExtractWhatsAppCoords(txt) {
+            const m = txt.match(/(-3[6-9]\.\d+)\s*[,;\s]\s*(-6[7-9]\.\d+)/);
+            if (m) {
+                const str = `${m[1]}, ${m[2]}`;
+                document.getElementById('repCoords').value = str;
+                autoDetectAreaFromCoordsInput(str);
+                showToast('✅ Coordenadas extraídas del link');
+            }
+        }
+
+        async function handleReportSubmit(e) {
+            e.preventDefault();
+            const customName = document.getElementById('repNewRigName').value.trim();
+            const selectedRigId = document.getElementById('repRigSelect').value;
+
+            if (isNewRigMode && !customName) {
+                showToast('⚠️ Escribí el nombre del nuevo Rig');
+                return;
+            }
+
+            const operator = document.getElementById('repOperator').value;
+            const area = document.getElementById('repArea').value.trim();
+            const phase = document.getElementById('repPhase').value;
+            const parts = document.getElementById('repCoords').value.split(',');
+
+            if (parts.length < 2) {
+                showToast('⚠️ Ingresá coordenadas válidas');
+                return;
+            }
+            const lat = parseFloat(parts[0].trim());
+            const lng = parseFloat(parts[1].trim());
+            if (isNaN(lat) || isNaN(lng)) {
+                showToast('⚠️ Coordenadas inválidas');
+                return;
+            }
+
+            const user = document.getElementById('repUser').value.trim() || (isAdmin ? 'Matías Scapin' : 'Colega Cuenca');
+            const notes = document.getElementById('repNotes').value.trim();
+            const finalEquipoId = isNewRigMode ? customName : selectedRigId;
+
+            const submitBtn = document.getElementById('repSubmitBtn');
+            const prevBtnText = submitBtn.textContent;
+            submitBtn.disabled = true;
+            submitBtn.textContent = "⏳ Enviando...";
+
+            try {
+                await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        modo: isAdmin ? 'admin' : 'comunidad',
+                        esNuevo: isNewRigMode,
+                        idEquipo: finalEquipoId,
+                        nombreRig: isNewRigMode ? customName : finalEquipoId,
+                        operadora: operator,
+                        pad: area,
+                        coords: `${lat}, ${lng}`,
+                        operacion: phase,
+                        notas: notes,
+                        usuario: user
+                    })
+                });
+
+                if (isAdmin) {
+                    updateRigLocal({
+                        rigId: isNewRigMode ? 'NUEVO' : selectedRigId,
+                        customName,
+                        operator,
+                        area,
+                        lat,
+                        lng,
+                        phase,
+                        notes
+                    });
+                    showToast(isNewRigMode ? `✅ Rig ${customName} agregado al mapa` : '✅ Publicado directo en el mapa');
+                    setReportRigMode(false);
+                    switchMainTab('map');
+                    if (map) map.setView([lat, lng], 11);
+                } else {
+                    showToast(isNewRigMode ? `📨 Alta de ${customName} enviada para revisión` : '📨 Reporte enviado para aprobación');
+                    setReportRigMode(false);
+                    switchMainTab('map');
+                }
+
+                setTimeout(() => syncFromGoogleSheets(true), 1200);
+
+            } catch (err) {
+                if (isAdmin) {
+                    updateRigLocal({
+                        rigId: isNewRigMode ? 'NUEVO' : selectedRigId,
+                        customName,
+                        operator,
+                        area,
+                        lat,
+                        lng,
+                        phase,
+                        notes
+                    });
+                    showToast('🟡 Sin señal: guardado en caché local');
+                    setReportRigMode(false);
+                    switchMainTab('map');
+                } else {
+                    const existing = rigsDatabase.find(r => r.id === selectedRigId);
+                    pendingReports.unshift({
+                        id: 'LOCAL-' + Math.floor(100 + Math.random() * 900),
+                        fila: null,
+                        rigId: finalEquipoId,
+                        rigName: isNewRigMode ? customName : (existing ? existing.name : finalEquipoId),
+                        operator, area, lat, lng, phase, user, notes
+                    });
+                    localStorage.setItem(CACHE_PEND_KEY, JSON.stringify(pendingReports));
+                    renderPendingQueue();
+                    showToast('🟡 Sin señal: guardado en cola local');
+                    setReportRigMode(false);
+                    switchMainTab('map');
+                }
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = prevBtnText;
+            }
+        }
+
+        function updateRigLocal(d) {
+            const todayStr = new Date().toISOString().slice(0, 10);
+            if (d.rigId === 'NUEVO' || !rigsDatabase.some(r => r.id === d.rigId)) {
+                const rawName = (d.customName || d.rigName || 'RIG-NEW').trim();
+                const id = rawName.toUpperCase().replace(/\s+/g, '-');
+                rigsDatabase.unshift({
+                    id, name: rawName, operator: d.operator,
+                    area: d.area, lat: d.lat, lng: d.lng, phase: d.phase,
+                    updatedAt: todayStr, notes: d.notes
+                });
+            } else {
+                const idx = rigsDatabase.findIndex(r => r.id === d.rigId);
+                if (idx !== -1) {
+                    rigsDatabase[idx].operator = d.operator;
+                    rigsDatabase[idx].area = d.area;
+                    rigsDatabase[idx].lat = d.lat;
+                    rigsDatabase[idx].lng = d.lng;
+                    rigsDatabase[idx].phase = d.phase;
+                    rigsDatabase[idx].updatedAt = todayStr;
+                    if (d.notes) rigsDatabase[idx].notes = d.notes;
+                }
+            }
+            localStorage.setItem(CACHE_RIGS_KEY, JSON.stringify(rigsDatabase));
+            renderRigs();
+            renderEquipmentList();
+            populateReportSelect();
+        }
+
+        function renderPendingQueue() {
+            const list = document.getElementById('pendingQueueList');
+            document.getElementById('pendingCounterText').textContent = pendingReports.length;
+            document.getElementById('adminBadgeDot').classList.toggle('hidden', pendingReports.length === 0);
+
+            if (pendingReports.length === 0) {
+                list.innerHTML = `<p class="text-center text-xs text-slate-400 py-4">✅ No hay reportes pendientes.</p>`;
+                return;
+            }
+
+            list.innerHTML = pendingReports.map(rep => `
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div class="text-xs space-y-0.5">
+                        <div class="font-extrabold text-white">
+                            ${rep.rigName} <span class="text-amber-400">(${rep.operator})</span> → <span class="text-emerald-400">${rep.phase}</span>
+                        </div>
+                        <div class="text-sky-400">${rep.area} • <span class="font-mono text-slate-400">${rep.lat.toFixed(4)}, ${rep.lng.toFixed(4)}</span></div>
+                        <div class="text-[11px] text-slate-400">Por: ${rep.user} • "${rep.notes || 'Sin notas'}"</div>
+                    </div>
+                    <div class="flex gap-1.5 shrink-0">
+                        <button onclick="approvePending('${rep.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-extrabold text-xs active:scale-95">✓ Aprobar</button>
+                        <button onclick="rejectPending('${rep.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-rose-400 font-bold text-xs active:scale-95">✕</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function approvePending(id) {
+            const rep = pendingReports.find(r => r.id === id);
+            if (!rep) return;
+
+            showToast(`⏳ Aprobando ${rep.rigName}...`);
+
+            if (rep.fila) {
+                try {
+                    await fetch(API_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({ accion: 'aprobar', fila: rep.fila, operadora: rep.operator })
+                    });
+                } catch (e) {}
+            }
+
+            updateRigLocal(rep);
+            pendingReports = pendingReports.filter(r => r.id !== id);
+            localStorage.setItem(CACHE_PEND_KEY, JSON.stringify(pendingReports));
+            renderPendingQueue();
+            showToast(`✅ ${rep.rigName} aprobado y publicado`);
+            setTimeout(() => syncFromGoogleSheets(true), 1200);
+        }
+
+        async function rejectPending(id) {
+            const rep = pendingReports.find(r => r.id === id);
+            if (!rep) return;
+
+            if (rep.fila) {
+                try {
+                    await fetch(API_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({ accion: 'rechazar', fila: rep.fila })
+                    });
+                } catch (e) {}
+            }
+
+            pendingReports = pendingReports.filter(r => r.id !== id);
+            localStorage.setItem(CACHE_PEND_KEY, JSON.stringify(pendingReports));
+            renderPendingQueue();
+            showToast('🗑️ Reporte rechazado');
+            setTimeout(() => syncFromGoogleSheets(true), 1200);
+        }
+
+        function toggleRole() {
+            isAdmin = !isAdmin;
+            document.getElementById('adminHeaderBadge').classList.toggle('hidden', !isAdmin);
+            document.getElementById('adminModeLabelText').textContent = isAdmin
+                ? 'Admin (Publicación directa sin espera)'
+                : 'Comunidad (Publicación con revisión)';
+            document.getElementById('adminModeLabelText').className = isAdmin ? 'text-amber-400' : 'text-sky-400';
+            document.getElementById('btnToggleAdminRole').textContent = isAdmin
+                ? '👥 Volver a Modo Comunidad'
+                : '👑 Activar Modo Admin';
+            document.getElementById('reportBannerMode').innerHTML = isAdmin
+                ? '👑 <strong>Modo Admin:</strong> Tu reporte impacta directo en el mapa oficial.'
+                : '🛡️ Tu reporte queda pendiente de revisión antes de salir en el mapa público.';
+            document.getElementById('repSubmitBtn').textContent = isAdmin ? 'Publicar en el Mapa' : 'Enviar Ubicación';
+            showToast(isAdmin ? '👑 Modo Admin activado' : '👥 Modo Comunidad activado');
+        }
+
+        /*************************************************************************
+         * 11. NAVEGACIÓN Y TOASTS
+         *************************************************************************/
+        function switchMainTab(tab) {
+            ['map', 'list', 'report', 'admin'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+                const btn = document.getElementById(`navBtn-${t}`);
+                btn.className = t === tab
+                    ? 'relative flex flex-col items-center justify-center rounded-xl text-amber-400 bg-amber-500/10 font-extrabold text-[11px]'
+                    : 'relative flex flex-col items-center justify-center rounded-xl text-slate-400 font-semibold text-[11px]';
+            });
+            if (tab === 'map' && map) {
+                setTimeout(() => map.invalidateSize(), 150);
+            }
+        }
+
+        function showToast(msg) {
+            const box = document.getElementById('toastBox');
+            document.getElementById('toastMsg').textContent = msg;
+            box.classList.remove('hidden');
+            setTimeout(() => box.classList.add('hidden'), 3200);
+        }
+    </script>
+</body>
+</html>
